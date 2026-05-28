@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /employees/{empId} {
+      allow read: if isSelf(empId) || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /factories/{factoryId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /attendance/{docId} {
+      allow read: if isSignedIn() &&
+        (isAdmin() || request.auth.uid == resource.data.employeeId);
+
+      // Workers can only create their own attendance row, with timestamp close to server time.
+      allow create: if isSignedIn() &&
+        request.auth.uid == request.resource.data.employeeId &&
+        request.resource.data.timestamp is timestamp &&
+        request.time - request.resource.data.timestamp < duration.value(5, 'm') &&
+        request.resource.data.timestamp - request.time < duration.value(5, 'm');
+
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if isSelf(resource.data.recipientId) || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isSelf(resource.data.recipientId);
+      allow delete: if isAdmin();
+    }
+
+    match /fcm_tokens/{uid} {
+      allow read, write: if isSelf(uid);
+    }
+  }
+}
